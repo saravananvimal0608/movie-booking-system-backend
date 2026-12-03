@@ -1,4 +1,3 @@
-
 import mongoose from 'mongoose';
 
 const seatSchema = new mongoose.Schema({
@@ -29,11 +28,13 @@ const seatSchema = new mongoose.Schema({
         enum: ['NORMAL', 'BALCONY', 'PREMIUM', 'RECLINER'],
         required: true
     },
+
     price: {
         type: Number,
         required: true,
         min: 0
     },
+
     isActive: {
         type: Boolean,
         default: true

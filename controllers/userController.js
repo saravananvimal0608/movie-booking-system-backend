@@ -84,17 +84,17 @@ export const loginSendOtp = async (req, res) => {
         }
 
         const user = await User.findOne({ email })
-        if (!user) {
-            return res.status(404).json({ message: "User not found with this email", success: false })
-        }
+        // if (!user) {
+        //     return res.status(404).json({ message: "User not found with this email", success: false })
+        // }
 
-        if (!user.isEmailVerified) {
-            return res.status(403).json({ message: "Email not verified. Please complete registration.", success: false })
-        }
+        // if (!user.isEmailVerified) {
+        //     return res.status(403).json({ message: "Email not verified. Please complete registration.", success: false })
+        // }
 
-        if (user.status !== 'ACTIVE') {
-            return res.status(403).json({ message: "Your account is inactive or blocked", success: false })
-        }
+        // if (user.status !== 'ACTIVE') {
+        //     return res.status(403).json({ message: "Your account is inactive or blocked", success: false })
+        // }
 
         const otp = Math.floor(100000 + Math.random() * 900000).toString()
         const otpExpiry = new Date(Date.now() + 5 * 60 * 1000)

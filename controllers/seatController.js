@@ -1,76 +1,179 @@
+import mongoose from 'mongoose'
 import Seat from '../models/seatModel.js'
 import Screen from '../models/screenModel.js'
 
-export const createSeats = async (req, res) => {
-    try {
-        const { screenId, rows } = req.body;
+const VALID_SEAT_TYPES = ['NORMAL', 'BALCONY', 'PREMIUM', 'RECLINER']
+const VALID_ROW_NAMES = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i)) // A-Z
 
+export const createSeats = async (req, res) => {
+    const session = await mongoose.startSession()
+    session.startTransaction()
+
+    try {
+        const { screenId, rows } = req.body
+
+        // Basic input validation
         if (!screenId || !rows || !Array.isArray(rows) || rows.length === 0) {
+            await session.abortTransaction()
+            return res.status(400).json({ success: false, message: "screenId and rows array are required" })
+        }
+
+        // Validation 9: screen must exist
+        const screen = await Screen.findById(screenId).session(session)
+        if (!screen) {
+            await session.abortTransaction()
+            return res.status(404).json({ success: false, message: "Screen not found" })
+        }
+
+        // Validation 10: screen must be active
+        if (screen.status !== 'ACTIVE') {
+            await session.abortTransaction()
+            return res.status(400).json({ success: false, message: "Cannot add seats to an inactive screen" })
+        }
+
+        // Validation 2: configured rows must not exceed screen.totalRows
+        if (rows.length > screen.totalRows) {
+            await session.abortTransaction()
             return res.status(400).json({
                 success: false,
-                message: "Screen ID and rows are required"
-            });
+                message: `Row count (${rows.length}) exceeds screen's totalRows (${screen.totalRows})`
+            })
         }
 
-        const screen = await Screen.findById(screenId);
+        // Validation 5: prevent duplicate row names in request
+        const rowNamesInRequest = rows.map(r => r.rowName?.toUpperCase())
+        const uniqueRowNames = new Set(rowNamesInRequest)
+        if (uniqueRowNames.size !== rowNamesInRequest.length) {
+            await session.abortTransaction()
+            return res.status(400).json({ success: false, message: "Duplicate row names found in request" })
+        }
 
-        if (!screen) {
-            return res.status(404).json({
+        // Validation 4: row names must be A-Z
+        for (const rowName of rowNamesInRequest) {
+            if (!VALID_ROW_NAMES.includes(rowName)) {
+                await session.abortTransaction()
+                return res.status(400).json({ success: false, message: `Invalid row name "${rowName}". Only A-Z are allowed` })
+            }
+        }
+
+        // Validation 5: prevent duplicate row names already in DB
+        const existingRows = await Seat.distinct('rowName', { screenId }).session(session)
+        const duplicateRows = rowNamesInRequest.filter(r => existingRows.includes(r))
+        if (duplicateRows.length > 0) {
+            await session.abortTransaction()
+            return res.status(400).json({
                 success: false,
-                message: "Screen not found"
-            });
+                message: `Row(s) ${duplicateRows.join(', ')} already exist for this screen`
+            })
         }
 
-        const seats = [];
+        // Count existing seats (inside transaction for concurrency safety)
+        const existingSeatsCount = await Seat.countDocuments({ screenId }).session(session)
+
+        // Build seats array with full validation per row
+        const seatsToInsert = []
 
         for (const row of rows) {
-            const { rowName, seatCount, seatType, price } = row;
+            const { rowName, seatTypes } = row
+            const normalizedRowName = rowName?.toUpperCase()
 
-            if (
-                !rowName ||
-                !Number.isInteger(seatCount) ||
-                seatCount <= 0 ||
-                !seatType ||
-                price === undefined ||
-                price < 0
-            ) {
+            if (!normalizedRowName || !seatTypes || !Array.isArray(seatTypes) || seatTypes.length === 0) {
+                await session.abortTransaction()
                 return res.status(400).json({
                     success: false,
-                    message: `Invalid configuration for row ${rowName}`
-                });
+                    message: `Row "${rowName}" must have a rowName and seatTypes array`
+                })
             }
 
-            for (let i = 1; i <= seatCount; i++) {
-                seats.push({
-                    screenId,
-                    rowName,
-                    seatNumber: i,
-                    seatLabel: `${rowName}${i}`,
-                    seatType,
-                    price
-                });
+
+            let seatNumberCounter = 1
+
+            for (const seatTypeConfig of seatTypes) {
+                const { seatType, seatCount, price } = seatTypeConfig
+
+                // Validation 7: validate seatType
+                if (!VALID_SEAT_TYPES.includes(seatType)) {
+                    await session.abortTransaction()
+                    return res.status(400).json({
+                        success: false,
+                        message: `Invalid seatType "${seatType}" in row "${normalizedRowName}". Allowed: ${VALID_SEAT_TYPES.join(', ')}`
+                    })
+                }
+
+                // Validation 8: no zero or negative seat counts
+                if (!Number.isInteger(seatCount) || seatCount <= 0) {
+                    await session.abortTransaction()
+                    return res.status(400).json({
+                        success: false,
+                        message: `seatCount must be a positive integer in row "${normalizedRowName}"`
+                    })
+                }
+
+                // Validation 7: validate price
+                if (price === undefined || !Number.isFinite(price) || price < 0) {
+                    await session.abortTransaction()
+                    return res.status(400).json({
+                        success: false,
+                        message: `Invalid price in row "${normalizedRowName}" for seatType "${seatType}"`
+                    })
+                }
+
+                for (let i = 0; i < seatCount; i++) {
+                    seatsToInsert.push({
+                        screenId,
+                        rowName: normalizedRowName,
+                        seatNumber: seatNumberCounter,
+                        seatLabel: `${normalizedRowName}${seatNumberCounter}`,
+                        seatType,
+                        price
+                    })
+                    seatNumberCounter++
+                }
             }
         }
 
-        const createdSeats = await Seat.insertMany(seats, {
-            ordered: true
-        });
+        // Validation 1: total seats must not exceed screen.totalSeats
+        const totalAfterCreation = existingSeatsCount + seatsToInsert.length
+        if (totalAfterCreation > screen.totalSeats) {
+            await session.abortTransaction()
+            return res.status(400).json({
+                success: false,
+                message: `Cannot create ${seatsToInsert.length} seats. Screen capacity is ${screen.totalSeats}, already has ${existingSeatsCount}, only ${screen.totalSeats - existingSeatsCount} remaining`
+            })
+        }
+
+        // Validation 6: check for duplicate seatLabels within request itself
+        const seatLabels = seatsToInsert.map(s => s.seatLabel)
+        const uniqueLabels = new Set(seatLabels)
+        if (uniqueLabels.size !== seatLabels.length) {
+            await session.abortTransaction()
+            return res.status(400).json({ success: false, message: "Duplicate seat labels found in request" })
+        }
+
+        const createdSeats = await Seat.insertMany(seatsToInsert, { session, ordered: true })
+
+        await session.commitTransaction()
 
         return res.status(201).json({
             success: true,
             message: "Seats created successfully",
-            totalSeats: createdSeats.length,
+            totalSeatsCreated: createdSeats.length,
+            remainingSeats: screen.totalSeats - totalAfterCreation,
             data: createdSeats
-        });
+        })
 
     } catch (error) {
-        return res.status(500).json({
-            success: false,
-            message: "Seat creation failed",
-            error: error.message
-        });
+        await session.abortTransaction()
+
+        if (error.code === 11000) {
+            return res.status(400).json({ success: false, message: "Duplicate seat label already exists for this screen" })
+        }
+
+        return res.status(500).json({ success: false, message: "Seat creation failed", error: error.message })
+    } finally {
+        session.endSession()
     }
-};
+}
 
 export const getSeatsByScreenId = async (req, res) => {
     try {
@@ -79,12 +182,12 @@ export const getSeatsByScreenId = async (req, res) => {
         const seats = await Seat.find({ screenId }).sort({ rowName: 1, seatNumber: 1 })
 
         if (seats.length === 0) {
-            return res.status(200).json({ message: "No seats found for this screen", data: [], success: true })
+            return res.status(200).json({ success: true, message: "No seats found for this screen", data: [] })
         }
 
-        return res.status(200).json({ message: "Seats fetched successfully", data: seats, success: true })
+        return res.status(200).json({ success: true, message: "Seats fetched successfully", data: seats })
     } catch (error) {
-        return res.status(500).json({ message: "Internal Server Error", error: error.message, stack: error.stack })
+        return res.status(500).json({ success: false, message: "Internal Server Error", error: error.message })
     }
 }
 
@@ -94,10 +197,14 @@ export const updateSeat = async (req, res) => {
 
         const seat = await Seat.findById(id)
         if (!seat) {
-            return res.status(404).json({ message: "Seat not found", success: false })
+            return res.status(404).json({ success: false, message: "Seat not found" })
         }
 
         const { seatType, price, isActive } = req.body
+
+        if (seatType && !VALID_SEAT_TYPES.includes(seatType)) {
+            return res.status(400).json({ success: false, message: `Invalid seatType. Allowed: ${VALID_SEAT_TYPES.join(', ')}` })
+        }
 
         const updatedData = {
             ...(seatType && { seatType }),
@@ -107,9 +214,9 @@ export const updateSeat = async (req, res) => {
 
         const updated = await Seat.findByIdAndUpdate(id, updatedData, { new: true })
 
-        return res.status(200).json({ message: "Seat updated successfully", data: updated, success: true })
+        return res.status(200).json({ success: true, message: "Seat updated successfully", data: updated })
     } catch (error) {
-        return res.status(500).json({ message: "Internal Server Error", error: error.message, stack: error.stack })
+        return res.status(500).json({ success: false, message: "Internal Server Error", error: error.message })
     }
 }
 
@@ -119,14 +226,14 @@ export const deleteSeat = async (req, res) => {
 
         const seat = await Seat.findById(id)
         if (!seat) {
-            return res.status(404).json({ message: "Seat not found", success: false })
+            return res.status(404).json({ success: false, message: "Seat not found" })
         }
 
         await Seat.findByIdAndDelete(id)
 
-        return res.status(200).json({ message: "Seat deleted successfully", success: true })
+        return res.status(200).json({ success: true, message: "Seat deleted successfully" })
     } catch (error) {
-        return res.status(500).json({ message: "Internal Server Error", error: error.message, stack: error.stack })
+        return res.status(500).json({ success: false, message: "Internal Server Error", error: error.message })
     }
 }
 
@@ -136,8 +243,8 @@ export const deleteSeatsByScreenId = async (req, res) => {
 
         const result = await Seat.deleteMany({ screenId })
 
-        return res.status(200).json({ message: `${result.deletedCount} seats deleted successfully`, success: true })
+        return res.status(200).json({ success: true, message: `${result.deletedCount} seats deleted successfully` })
     } catch (error) {
-        return res.status(500).json({ message: "Internal Server Error", error: error.message, stack: error.stack })
+        return res.status(500).json({ success: false, message: "Internal Server Error", error: error.message })
     }
 }
