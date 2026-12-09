@@ -5,7 +5,7 @@ export const createScreen = async (req, res) => {
     try {
         const { theatreId, screenName, totalSeats, } = req.body
 
-        if (!theatreId || !screenName || !totalSeats || !totalRows || !totalColumns) {
+        if (!theatreId || !screenName || !totalSeats) {
             return res.status(400).json({
                 message: "All fields are required",
                 success: false,
@@ -74,8 +74,6 @@ export const updateScreen = async (req, res) => {
             ...(screenName !== undefined && { screenName: screenName.trim() }),
             ...(screenType !== undefined && { screenType }),
             ...(totalSeats !== undefined && { totalSeats }),
-            ...(totalRows !== undefined && { totalRows }),
-            ...(totalColumns !== undefined && { totalColumns }),
             ...(status !== undefined && { status })
         };
 

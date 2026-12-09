@@ -12,7 +12,10 @@ const seatSchema = new mongoose.Schema({
         type: String,
         required: true
     },
-
+    reversedRowName: {
+        type: Boolean,
+        default:false
+    },
     seatNumber: {
         type: Number,
         required: true

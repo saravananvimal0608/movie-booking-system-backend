@@ -24,16 +24,6 @@ const screenSchema = new mongoose.Schema({
         required: true
     },
 
-    totalRows: {
-        type: Number,
-        required: true
-    },
-
-    totalColumns: {
-        type: Number,
-        required: true
-    },
-
     status: {
         type: String,
         enum: ['ACTIVE', 'INACTIVE'],

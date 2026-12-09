@@ -1,4 +1,5 @@
 import Theatre from "../models/theatreModel.js";
+import User from "../models/userModel.js";
 
 
 
@@ -16,8 +17,17 @@ export const createTheatre = async (req, res) => {
             ownerId
         } = req.body;
 
+        // Only Super Admin can set theatre status
+        if (req.body.status && role !== 'SUPER_ADMIN') {
+            return res.status(403).json({
+                message: "Only Super Admin can set theatre status",
+                success: false
+            });
+        }
+
         // 1. Assign Theatre Owner ID
         let userId;
+        let status = 'PENDING';
 
         if (role === 'SUPER_ADMIN') {
 
@@ -42,6 +52,15 @@ export const createTheatre = async (req, res) => {
             }
 
             userId = owner._id;
+
+            // Super Admin can choose the theatre status while creating
+            if (req.body.status && !['ACTIVE', 'INACTIVE', 'PENDING'].includes(req.body.status)) {
+                return res.status(400).json({
+                    message: "Invalid theatre status",
+                    success: false
+                });
+            }
+            status = req.body.status || 'PENDING';
 
         } else if (role === 'TheatreOwner') {
 
@@ -75,7 +94,8 @@ export const createTheatre = async (req, res) => {
             address: JSON.parse(address),
             location: JSON.parse(location),
             facilities: JSON.parse(facilities),
-            images
+            images,
+            status: role === 'SUPER_ADMIN' ? status : 'PENDING'
         });
 
         return res.status(201).json({
@@ -96,9 +116,7 @@ export const createTheatre = async (req, res) => {
 export const getTheatres = async (req, res) => {
     const { id, role } = req.user;
     try {
-
-
-        const theatres = await Theatre.find(role === 'SUPER_ADMIN' ? {} : { userId: id }).populate('userId', 'name email')
+        const theatres = await Theatre.find(role === 'SUPER_ADMIN' ? {} : { userId: id }).populate('userId', 'firstName lastName email')
 
         if (theatres.length === 0) {
             return res.status(200).json({
@@ -121,13 +139,22 @@ export const getTheatres = async (req, res) => {
 export const updateTheatre = async (req, res) => {
     try {
         const { id } = req.params
+        const { role } = req.user
 
         const theatre = await Theatre.findById(id)
         if (!theatre) {
             return res.status(404).json({ message: "Theatre not found", success: false })
         }
 
-        const { theatreName, description, address, location, facilities } = req.body
+        const { theatreName, description, address, location, facilities, status } = req.body
+
+        // Only Super Admin can change theatre status
+        if (status && role !== 'SUPER_ADMIN') {
+            return res.status(403).json({ message: "Only Super Admin can change theatre status", success: false })
+        }
+        if (status && !['ACTIVE', 'INACTIVE', 'PENDING'].includes(status)) {
+            return res.status(400).json({ message: "Invalid theatre status", success: false })
+        }
 
         const newImages = req.files?.map(file => file.path) || []
 
@@ -137,6 +164,7 @@ export const updateTheatre = async (req, res) => {
             ...(address && { address: JSON.parse(address) }),
             ...(location && { location: JSON.parse(location) }),
             ...(facilities && { facilities: JSON.parse(facilities) }),
+            ...(status && role === 'SUPER_ADMIN' && { status }),
             ...(newImages.length > 0 && { images: newImages })
         }
 

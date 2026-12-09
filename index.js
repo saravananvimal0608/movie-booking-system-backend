@@ -6,6 +6,8 @@ import userRouter from './routes/userRoute.js'
 import theatreRouter from './routes/theatreRoute.js'
 import screenRouter from './routes/screenRoute.js'
 import seatRouter from './routes/seatRoute.js'
+import movieRouter from './routes/movieRoute.js'
+import showRouter from './routes/showRoute.js'
 
 
 dotenv.config();
@@ -21,6 +23,8 @@ app.use("/api/user", userRouter);
 app.use("/api/theatre", theatreRouter);
 app.use("/api/screen", screenRouter);
 app.use("/api/seat", seatRouter);
+app.use("/api/movie", movieRouter);
+app.use("/api/show", showRouter);
 
 app.listen(PORT, () => {
     console.log(`app running in port ${PORT}`)
