@@ -1,5 +1,6 @@
 import User from '../models/userModel.js'
 // import { sendOtp } from '../utils/sendOtp.js' // disabled for testing — no email verification
+import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 
 export const getUsers = async (req, res) => {
@@ -39,7 +40,7 @@ export const updateUser = async (req, res) => {
             return res.status(404).json({ message: "User not found", success: false })
         }
 
-        const { firstName, lastName, email, gender, dob, role, status } = req.body
+        const { firstName, lastName, email, gender, dob, role, status, password } = req.body
 
         if (email && email !== user.email) {
             const existingUser = await User.findOne({ email, _id: { $ne: id } })
@@ -63,7 +64,8 @@ export const updateUser = async (req, res) => {
             ...(gender && { gender }),
             ...(dob && { dob }),
             ...(role && { role }),
-            ...(status && { status })
+            ...(status && { status }),
+            ...(password && { password: await bcrypt.hash(password, 10) })
         }
 
         const updated = await User.findByIdAndUpdate(id, { $set: updatedData }, { new: true, runValidators: true })
@@ -93,9 +95,9 @@ export const deleteUser = async (req, res) => {
 
 export const registerUser = async (req, res) => {
     try {
-        const { firstName, lastName, email, gender, dob } = req.body
+        const { firstName, lastName, email, gender, dob, password } = req.body
 
-        if (!firstName || !lastName || !email || !gender || !dob) {
+        if (!firstName || !lastName || !email || !gender || !dob || !password) {
             return res.status(400).json({ message: "All fields are required", success: false })
         }
 
@@ -107,7 +109,9 @@ export const registerUser = async (req, res) => {
         // const otp = Math.floor(100000 + Math.random() * 900000).toString()
         // const otpExpiry = new Date(Date.now() + 5 * 60 * 1000)
 
-        const user = await User.create({ firstName, lastName, email, gender, dob, isEmailVerified: true })
+        const hashedPassword = await bcrypt.hash(password, 10)
+
+        const user = await User.create({ firstName, lastName, email, gender, dob, password: hashedPassword, isEmailVerified: true })
 
         // try {
         //     await sendOtp(email, otp)
@@ -150,17 +154,26 @@ export const verifyOtp = async (req, res) => {
     }
 }
 
-export const loginSendOtp = async (req, res) => {
+export const loginUser = async (req, res) => {
     try {
-        const { email } = req.body
+        const { email, password } = req.body
 
-        if (!email) {
-            return res.status(400).json({ message: "Email is required", success: false })
+        if (!email || !password) {
+            return res.status(400).json({ message: "Email and password are required", success: false })
         }
 
         const user = await User.findOne({ email })
         if (!user) {
             return res.status(404).json({ message: "User not found with this email", success: false })
+        }
+
+        if (!user.password) {
+            return res.status(400).json({ message: "Password is not set for this account", success: false })
+        }
+
+        const isMatch = await bcrypt.compare(password, user.password)
+        if (!isMatch) {
+            return res.status(401).json({ message: "Invalid email or password", success: false })
         }
 
         // if (!user.isEmailVerified) {
@@ -242,9 +255,9 @@ export const loginVerifyOtp = async (req, res) => {
 
 export const registerUserSuperAdmin = async (req, res) => {
     try {
-        const { firstName, lastName, email, gender, dob, role } = req.body
+        const { firstName, lastName, email, gender, dob, role, password } = req.body
 
-        if (!firstName || !lastName || !email || !gender || !dob || !role) {
+        if (!firstName || !lastName || !email || !gender || !dob || !role || !password) {
             return res.status(400).json({ message: "All fields are required", success: false })
         }
 
@@ -256,7 +269,9 @@ export const registerUserSuperAdmin = async (req, res) => {
         // const otp = Math.floor(100000 + Math.random() * 900000).toString()
         // const otpExpiry = new Date(Date.now() + 5 * 60 * 1000)
 
-        const user = await User.create({ firstName, lastName, email, gender, dob, role, isEmailVerified: true })
+        const hashedPassword = await bcrypt.hash(password, 10)
+
+        const user = await User.create({ firstName, lastName, email, gender, dob, role, password: hashedPassword, isEmailVerified: true })
 
         // try {
         //     await sendOtp(email, otp)
