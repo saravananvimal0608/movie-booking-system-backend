@@ -173,3 +173,35 @@ export const deleteShow = async (req, res) => {
         return res.status(500).json({ success: false, message: 'Internal Server Error', error: error.message })
     }
 }
+
+
+export const getAllShowsUsers = async (req, res) => {
+    try {
+        const { theatreId, screenId, movieId, showDate } = req.query
+
+        const filter = { status: 'ACTIVE' }
+
+        if (theatreId) filter.theatreId = theatreId
+        if (screenId) filter.screenId = screenId
+        if (movieId) filter.movieId = movieId
+        if (showDate) {
+            const dayStart = parseShowDate(showDate)
+            if (!dayStart) {
+                return res.status(400).json({ success: false, message: 'Invalid show date' })
+            }
+            const dayEnd = new Date(dayStart)
+            dayEnd.setUTCDate(dayEnd.getUTCDate() + 1)
+            filter.showDate = { $gte: dayStart, $lt: dayEnd }
+        }
+
+        const shows = await Show.find(filter)
+            .populate('theatreId', 'theatreName address.city')
+            .populate('screenId', 'screenName screenType')
+            .populate('movieId', 'title poster duration genre status banner trailerUrl releaseDate rating')
+            .sort({ showDate: 1, startTime: 1 })
+
+        return res.status(200).json({ success: true, message: 'Shows fetched successfully', data: shows })
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Internal Server Error', error: error.message })
+    }
+}

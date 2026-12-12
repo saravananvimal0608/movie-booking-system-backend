@@ -4,6 +4,27 @@ import User from "../models/userModel.js";
 
 
 
+export const getTheatresForUsers = async (req, res) => {
+    try {
+        const { city, search } = req.query
+
+        const filter = { status: 'ACTIVE' }
+        if (city) {
+            const safeCity = city.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            filter['address.city'] = { $regex: `^${safeCity}$`, $options: 'i' }
+        }
+        if (search) filter.theatreName = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' }
+
+        const theatres = await Theatre.find(filter)
+            .select('theatreName description address facilities images status')
+            .sort({ createdAt: -1 })
+
+        return res.status(200).json({ success: true, message: 'Theatres fetched successfully', data: theatres })
+    } catch (error) {
+        res.status(500).json({ message: 'Internal Server Error', error: error.message })
+    }
+}
+
 export const createTheatre = async (req, res) => {
     try {
         const { id, role } = req.user;

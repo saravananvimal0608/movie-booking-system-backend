@@ -2,10 +2,13 @@ import express from 'express'
 import authMiddleware from '../middleware/auth.js'
 import superAdminAndTheatreOwnerMiddleware from '../middleware/superAdminAndTheatreOwnerMiddleware.js';
 import upload from '../middleware/upload.js'
-import { createTheatre, getSingleTheatre, getTheatres, updateTheatre, deleteTheatre } from '../controllers/theatreController.js';
+import { createTheatre, getSingleTheatre, getTheatres, updateTheatre, deleteTheatre, getTheatresForUsers } from '../controllers/theatreController.js';
 import superAdminMiddleware from '../middleware/superAdminMiddleware.js';
 
 const router = express.Router();
+
+// Public — no auth required
+router.get('/getAllTheatresUsers', getTheatresForUsers);
 
 router.post('/add', authMiddleware, superAdminAndTheatreOwnerMiddleware, upload.array('images', 5), createTheatre);
 router.put('/update/:id', authMiddleware, superAdminAndTheatreOwnerMiddleware, upload.array('images', 5), updateTheatre);

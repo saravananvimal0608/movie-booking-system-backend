@@ -1,6 +1,53 @@
 import Movie from '../models/movieModel.js'
 import Theatre from '../models/theatreModel.js'
 
+// Marks UPCOMING movies whose release date has passed as RELEASED
+const syncReleasedMovies = () => Movie.updateMany(
+    { status: 'UPCOMING', releaseDate: { $lte: new Date() } },
+    { $set: { status: 'RELEASED' } }
+)
+
+export const getAllMoviesForUsers = async (req, res) => {
+    try {
+        await syncReleasedMovies()
+
+        const { status, genre, language, search } = req.query
+
+        const filter = {}
+        if (status) filter.status = status
+        if (genre) filter.genre = { $in: [genre] }
+        if (language) filter.language = { $in: [language] }
+
+        if (search) {
+            const safeSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            const regex = { $regex: safeSearch, $options: 'i' }
+            const theatres = await Theatre.find({ theatreName: regex }).select('userId')
+            const ownerIds = theatres.map(t => t.userId)
+            filter.$or = [{ title: regex }, { addedBy: { $in: ownerIds } }]
+        }
+
+        const movies = await Movie.find(filter)
+            .populate('addedBy', 'firstName lastName')
+            .sort({ createdAt: -1 })
+
+        const moviesWithTheatres = await Promise.all(
+            movies.map(async (movie) => {
+                const theatres = await Theatre.find({ userId: movie.addedBy?._id }).select('theatreName')
+                return {
+                    ...movie.toObject(),
+                    banner: movie.banner || null,
+                    trailerUrl: movie.trailerUrl || null,
+                    theatreNames: theatres.map(t => t.theatreName)
+                }
+            })
+        )
+
+        return res.status(200).json({ success: true, message: 'Movies fetched successfully', data: moviesWithTheatres })
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Internal Server Error', error: error.message })
+    }
+}
+
 export const addMovie = async (req, res) => {
     try {
         const { id, role } = req.user
@@ -22,10 +69,17 @@ export const addMovie = async (req, res) => {
 
         const poster = req.files?.poster?.[0]?.path
         const banner = req.files?.banner?.[0]?.path || null
+        const castImages = req.files?.castImages || []
 
         if (!poster) {
             return res.status(400).json({ success: false, message: "Movie poster is required" })
         }
+
+        const parsedCast = cast ? JSON.parse(cast) : []
+        const castWithImages = parsedCast.map((c, i) => ({
+            ...c,
+            image: castImages[i]?.path || null
+        }))
 
         const movie = await Movie.create({
             title,
@@ -35,7 +89,7 @@ export const addMovie = async (req, res) => {
             duration: Number(duration),
             releaseDate,
             rating,
-            cast: cast ? JSON.parse(cast) : [],
+            cast: castWithImages,
             director,
             trailerUrl,
             status,
@@ -54,6 +108,8 @@ export const addMovie = async (req, res) => {
 
 export const getMovieByTheatreId = async (req, res) => {
     try {
+        await syncReleasedMovies()
+
         const { id } = req.params
 
         if (!id) {
@@ -116,6 +172,14 @@ export const updateMovie = async (req, res) => {
 
         if (req.files?.poster?.[0]?.path) updateData.poster = req.files.poster[0].path
         if (req.files?.banner?.[0]?.path) updateData.banner = req.files.banner[0].path
+        if (cast) {
+            const parsedCast = JSON.parse(cast)
+            const castImages = req.files?.castImages || []
+            updateData.cast = parsedCast.map((c, i) => ({
+                ...c,
+                image: castImages[i]?.path || c.image || null
+            }))
+        }
 
         const updated = await Movie.findByIdAndUpdate(req.params.id, updateData, { new: true })
 
@@ -138,8 +202,24 @@ export const deleteMovie = async (req, res) => {
     }
 }
 
+export const getMovieById = async (req, res) => {
+    try {
+        const movie = await Movie.findById(req.params.id)
+            .populate('addedBy', 'firstName lastName')
+            .populate('theatreId', 'theatreName address')
+
+        if (!movie) return res.status(404).json({ success: false, message: 'Movie not found' })
+
+        return res.status(200).json({ success: true, message: 'Movie fetched successfully', data: movie })
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Internal Server Error', error: error.message })
+    }
+}
+
 export const getAllMovies = async (req, res) => {
     try {
+        await syncReleasedMovies()
+
         const { status, genre, language, search, theatreId } = req.query
         const { id: userId, role } = req.user
 

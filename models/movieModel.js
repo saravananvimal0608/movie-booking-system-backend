@@ -43,7 +43,8 @@ const movieSchema = new mongoose.Schema({
 
     cast: [{
         name: { type: String, required: true },
-        role: { type: String }
+        role: { type: String },
+        image: { type: String }
     }],
 
     director: {
