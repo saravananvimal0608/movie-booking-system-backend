@@ -137,18 +137,29 @@ export const createTheatre = async (req, res) => {
 export const getTheatres = async (req, res) => {
     const { id, role } = req.user;
     try {
-        const theatres = await Theatre.find(role === 'SUPER_ADMIN' ? {} : { userId: id }).populate('userId', 'firstName lastName email')
+        const { search, status, page, limit } = req.query
 
-        if (theatres.length === 0) {
-            return res.status(200).json({
-                message: "no theatre found",
-                data: [],
-                success: true
-            })
+        const filter = role === 'SUPER_ADMIN' ? {} : { userId: id }
+        if (search) {
+            const safe = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            filter.theatreName = { $regex: safe, $options: 'i' }
         }
+        if (status) filter.status = status
+
+        const pageNum = Math.max(1, Number(page) || 1)
+        const limitNum = Math.min(100, Math.max(0, Number(limit) || 0)) // 0 = no pagination
+        const total = await Theatre.countDocuments(filter)
+
+        let query = Theatre.find(filter).populate('userId', 'firstName lastName email').sort({ createdAt: -1 })
+        if (limitNum) query = query.skip((pageNum - 1) * limitNum).limit(limitNum)
+        const theatres = await query
+
         res.status(200).json({
-            message: "Theatres fetched successfully",
+            message: theatres.length ? "Theatres fetched successfully" : "no theatre found",
             data: theatres,
+            total,
+            page: pageNum,
+            totalPages: limitNum ? Math.ceil(total / limitNum) : 1,
             success: true
         })
 

@@ -163,14 +163,35 @@ export const createSeats = async (req, res) => {
 export const getSeatsByScreenId = async (req, res) => {
     try {
         const { screenId } = req.params
+        const { search, seatType, isActive, page, limit } = req.query
 
-        const seats = await Seat.find({ screenId }).sort({ rowName: 1, seatNumber: 1 })
-
-        if (seats.length === 0) {
-            return res.status(200).json({ success: true, message: "No seats found for this screen", data: [] })
+        const filter = { screenId }
+        if (search) {
+            const safe = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            filter.$or = [
+                { seatLabel: { $regex: safe, $options: 'i' } },
+                { rowName: { $regex: safe, $options: 'i' } },
+            ]
         }
+        if (seatType) filter.seatType = seatType
+        if (isActive === 'true' || isActive === 'false') filter.isActive = isActive === 'true'
 
-        return res.status(200).json({ success: true, message: "Seats fetched successfully", data: seats })
+        const pageNum = Math.max(1, Number(page) || 1)
+        const limitNum = Math.min(500, Math.max(0, Number(limit) || 0)) // 0 = no pagination
+        const total = await Seat.countDocuments(filter)
+
+        let query = Seat.find(filter).sort({ rowName: 1, seatNumber: 1 })
+        if (limitNum) query = query.skip((pageNum - 1) * limitNum).limit(limitNum)
+        const seats = await query
+
+        return res.status(200).json({
+            success: true,
+            message: seats.length ? "Seats fetched successfully" : "No seats found for this screen",
+            data: seats,
+            total,
+            page: pageNum,
+            totalPages: limitNum ? Math.ceil(total / limitNum) : 1,
+        })
     } catch (error) {
         return res.status(500).json({ success: false, message: "Internal Server Error", error: error.message })
     }

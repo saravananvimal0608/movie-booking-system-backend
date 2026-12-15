@@ -6,7 +6,7 @@ import superAdminAndTheatreOwnerMiddleware from '../middleware/superAdminAndThea
 const router = express.Router()
 
 router.post('/create', authMiddleware, superAdminAndTheatreOwnerMiddleware, createSeats)
-router.get('/screen/:screenId', authMiddleware, getSeatsByScreenId)
+router.get('/screen/:screenId', getSeatsByScreenId)
 router.put('/update/:id', authMiddleware, superAdminAndTheatreOwnerMiddleware, updateSeat)
 router.delete('/delete/:id', authMiddleware, superAdminAndTheatreOwnerMiddleware, deleteSeat)
 router.delete('/deleteMany', authMiddleware, superAdminAndTheatreOwnerMiddleware, deleteMultipleSeats)

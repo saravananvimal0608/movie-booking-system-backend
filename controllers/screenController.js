@@ -119,20 +119,32 @@ export const deleteScreen = async (req, res) => {
 export const getScreensByTheatreId = async (req, res) => {
     try {
         const { id } = req.params
+        const { search, status, page, limit } = req.query
 
-        const screens = await Screen.find({
-            theatreId: id
-        })
-
-        if (screens.length === 0) {
-            return res.status(200).json({
-                message: "No screens found for this theatre",
-                data: [],
-            })
+        const filter = { theatreId: id }
+        if (search) {
+            const safe = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            filter.$or = [
+                { screenName: { $regex: safe, $options: 'i' } },
+                { screenType: { $regex: safe, $options: 'i' } },
+            ]
         }
+        if (status) filter.status = status
+
+        const pageNum = Math.max(1, Number(page) || 1)
+        const limitNum = Math.min(100, Math.max(0, Number(limit) || 0)) // 0 = no pagination
+        const total = await Screen.countDocuments(filter)
+
+        let query = Screen.find(filter).sort({ createdAt: 1 })
+        if (limitNum) query = query.skip((pageNum - 1) * limitNum).limit(limitNum)
+        const screens = await query
+
         return res.status(200).json({
-            message: "Screens retrieved successfully",
+            message: screens.length ? "Screens retrieved successfully" : "No screens found for this theatre",
             data: screens,
+            total,
+            page: pageNum,
+            totalPages: limitNum ? Math.ceil(total / limitNum) : 1,
         })
     } catch (error) {
         return res.status(500).json({ message: "Internal Server Error", error: error.message, stack: error.stack })

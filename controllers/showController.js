@@ -3,6 +3,7 @@ import Theatre from '../models/theatreModel.js'
 import Seat from '../models/seatModel.js'
 
 import { findConflictingShow, conflictResponse, validateShowInput, parseShowDate } from '../utils/showValidation.js'
+import Movie from '../models/movieModel.js'
 
 export const createShow = async (req, res) => {
     try {
@@ -199,6 +200,56 @@ export const getAllShowsUsers = async (req, res) => {
             .populate('screenId', 'screenName screenType')
             .populate('movieId', 'title poster duration genre status banner trailerUrl releaseDate rating')
             .sort({ showDate: 1, startTime: 1 })
+
+        return res.status(200).json({ success: true, message: 'Shows fetched successfully', data: shows })
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Internal Server Error', error: error.message })
+    }
+}
+
+export const getAllShowsByMovieName = async (req, res) => {
+    try {
+        const { movieName, showDate } = req.query
+
+        if (!movieName || !movieName.trim()) {
+            return res.status(400).json({ success: false, message: 'Movie name is required' })
+        }
+
+        const movies = await Movie.find({ title: { $regex: movieName.trim(), $options: 'i' } }).select('_id')
+
+        if (!movies.length) {
+            return res.status(200).json({ success: true, message: 'Shows fetched successfully', data: [] })
+        }
+
+        const filter = { status: 'ACTIVE', movieId: { $in: movies.map(m => m._id) } }
+
+        const today = new Date().toISOString().split('T')[0]
+        let isToday = false
+
+        if (showDate) {
+            const dayStart = parseShowDate(showDate)
+            if (!dayStart) return res.status(400).json({ success: false, message: 'Invalid show date' })
+            const dayEnd = new Date(dayStart)
+            dayEnd.setUTCDate(dayEnd.getUTCDate() + 1)
+            filter.showDate = { $gte: dayStart, $lt: dayEnd }
+            isToday = showDate === today
+        }
+
+        let shows = await Show.find(filter)
+            .populate('theatreId', 'theatreName address')
+            .populate('screenId', 'screenName screenType')
+            .populate('movieId', 'title poster duration genre rating language')
+            .sort({ startTime: 1 })
+
+        // filter out past shows when date is today
+        if (isToday) {
+            const now = new Date()
+            const currentMinutes = now.getHours() * 60 + now.getMinutes()
+            shows = shows.filter(s => {
+                const [h, m] = s.startTime.split(':').map(Number)
+                return h * 60 + m > currentMinutes
+            })
+        }
 
         return res.status(200).json({ success: true, message: 'Shows fetched successfully', data: shows })
     } catch (error) {
