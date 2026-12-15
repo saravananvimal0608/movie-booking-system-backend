@@ -202,6 +202,19 @@ export const deleteMovie = async (req, res) => {
     }
 }
 
+export const deleteManyMovies = async (req, res) => {
+    try {
+        const { ids } = req.body
+        if (!Array.isArray(ids) || ids.length === 0)
+            return res.status(400).json({ success: false, message: "No movie IDs provided" })
+
+        const result = await Movie.deleteMany({ _id: { $in: ids } })
+        return res.status(200).json({ success: true, message: `${result.deletedCount} movie(s) deleted successfully` })
+    } catch (error) {
+        return res.status(500).json({ success: false, message: "Internal Server Error", error: error.message })
+    }
+}
+
 export const getMovieById = async (req, res) => {
     try {
         const movie = await Movie.findById(req.params.id)

@@ -2,7 +2,7 @@ import Show from '../models/showModel.js'
 import Theatre from '../models/theatreModel.js'
 import Seat from '../models/seatModel.js'
 
-import { findConflictingShow, conflictResponse, validateShowInput, parseShowDate } from '../utils/showValidation.js'
+import { findConflictingShow, conflictResponse, validateShowInput, parseShowDate, formatIndianTime } from '../utils/showValidation.js'
 import Movie from '../models/movieModel.js'
 
 export const createShow = async (req, res) => {
@@ -12,9 +12,24 @@ export const createShow = async (req, res) => {
 
         const { theatreId, screenId, movieId, showDate, startTime, endTime, status } = validated
 
-        if (status === 'ACTIVE') {
-            const conflict = await findConflictingShow({ theatreId, screenId, showDate, startTime, endTime })
-            if (conflict) return conflictResponse(res, conflict)
+        // optional date range: create the same show for every date showDate → endDate
+        const MAX_RANGE_DAYS = 31
+        let dates = [showDate]
+        if (req.body.endDate) {
+            const rangeEnd = parseShowDate(req.body.endDate)
+            if (!rangeEnd) {
+                return res.status(400).json({ success: false, message: 'Invalid end date' })
+            }
+            if (rangeEnd < showDate) {
+                return res.status(400).json({ success: false, message: 'End date cannot be before the show date' })
+            }
+            dates = []
+            for (let d = new Date(showDate); d <= rangeEnd; d.setUTCDate(d.getUTCDate() + 1)) {
+                if (dates.length >= MAX_RANGE_DAYS) {
+                    return res.status(400).json({ success: false, message: `Date range cannot exceed ${MAX_RANGE_DAYS} days` })
+                }
+                dates.push(new Date(d))
+            }
         }
 
         const seatCount = await Seat.countDocuments({ screenId, isActive: true })
@@ -23,15 +38,37 @@ export const createShow = async (req, res) => {
             return res.status(400).json({ success: false, message: 'No seats found for this screen. Please add seats before creating a show.' })
         }
 
-        const show = await Show.create({ theatreId, screenId, movieId, showDate, startTime, endTime, status })
+        if (status === 'ACTIVE') {
+            const conflicts = []
+            for (const date of dates) {
+                const conflict = await findConflictingShow({ theatreId, screenId, showDate: date, startTime, endTime })
+                if (conflict) conflicts.push({ date, conflict })
+            }
+            if (conflicts.length) {
+                const { date, conflict } = conflicts[0]
+                return res.status(409).json({
+                    success: false,
+                    message: `This screen is already booked by "${conflict.movieId?.title || 'another show'}" from ${formatIndianTime(conflict.startTime)} to ${formatIndianTime(conflict.endTime)} on ${date.toISOString().split('T')[0]}${conflicts.length > 1 ? ` (${conflicts.length} dates in the range have conflicts)` : ''}. Pick a different time or screen.`
+                })
+            }
+        }
 
-        const populated = await show.populate([
+        const created = await Show.insertMany(
+            dates.map(date => ({ theatreId, screenId, movieId, showDate: date, startTime, endTime, status }))
+        )
+
+        const populated = await Show.populate(created, [
             { path: 'theatreId', select: 'theatreName address.city' },
             { path: 'screenId', select: 'screenName screenType' },
             { path: 'movieId', select: 'title poster duration' }
         ])
 
-        return res.status(201).json({ success: true, message: 'Show timing created successfully', data: populated })
+        return res.status(201).json({
+            success: true,
+            message: dates.length > 1 ? `${dates.length} shows created successfully` : 'Show timing created successfully',
+            data: dates.length > 1 ? populated : populated[0],
+            count: populated.length
+        })
     } catch (error) {
         return res.status(500).json({ success: false, message: 'Internal Server Error', error: error.message })
     }
@@ -170,6 +207,19 @@ export const deleteShow = async (req, res) => {
         await Show.findByIdAndDelete(id)
 
         return res.status(200).json({ success: true, message: 'Show timing deleted successfully' })
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Internal Server Error', error: error.message })
+    }
+}
+
+export const deleteManyShows = async (req, res) => {
+    try {
+        const { ids } = req.body
+        if (!Array.isArray(ids) || ids.length === 0)
+            return res.status(400).json({ success: false, message: 'No show IDs provided' })
+
+        const result = await Show.deleteMany({ _id: { $in: ids } })
+        return res.status(200).json({ success: true, message: `${result.deletedCount} show(s) deleted successfully` })
     } catch (error) {
         return res.status(500).json({ success: false, message: 'Internal Server Error', error: error.message })
     }

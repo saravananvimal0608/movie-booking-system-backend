@@ -133,5 +133,14 @@ export const validateShowInput = async (req, res) => {
         return null
     }
 
+    if (movie.releaseDate) {
+        const release = new Date(movie.releaseDate)
+        release.setUTCHours(0, 0, 0, 0)
+        if (parsedDate < release) {
+            res.status(400).json({ success: false, message: `Show date cannot be before the movie's release date (${release.toISOString().split('T')[0]})` })
+            return null
+        }
+    }
+
     return { theatreId, screenId, movieId, showDate: parsedDate, startTime, endTime, status: status || 'ACTIVE' }
 }

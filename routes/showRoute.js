@@ -1,7 +1,7 @@
 import express from 'express'
 import authMiddleware from '../middleware/auth.js'
 import superAdminAndTheatreOwnerMiddleware from '../middleware/superAdminAndTheatreOwnerMiddleware.js'
-import { createShow, getAllShows, getShowById, updateShow, deleteShow, getAllShowsUsers, getAllShowsByMovieName } from '../controllers/showController.js'
+import { createShow, getAllShows, getShowById, updateShow, deleteShow, deleteManyShows, getAllShowsUsers, getAllShowsByMovieName } from '../controllers/showController.js'
 
 const router = express.Router()
 
@@ -13,6 +13,7 @@ router.get('/allUsersShows',getAllShowsUsers)
 router.get('/:id', authMiddleware, superAdminAndTheatreOwnerMiddleware, getShowById)
 router.put('/update/:id', authMiddleware, superAdminAndTheatreOwnerMiddleware, updateShow)
 router.delete('/delete/:id', authMiddleware, superAdminAndTheatreOwnerMiddleware, deleteShow)
+router.delete('/deleteMany', authMiddleware, superAdminAndTheatreOwnerMiddleware, deleteManyShows)
 
 
 
